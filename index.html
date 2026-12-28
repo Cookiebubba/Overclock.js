@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Overclock.js</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body {margin:0;background:#172836;color:white;font:15px/1.45 system-ui}
+    canvas {display:block;width:100vw;height:100vh;touch-action:none;cursor:grab}
+    canvas:active {cursor:grabbing}
+    output {position:absolute;left:20px;bottom:20px;background:#13202ccc;border-radius:6px;padding:8px 14px;pointer-events:none}
+  </style>
+</head>
+<body>
+  <canvas aria-label="World view"></canvas>
+  <output>Preparing the world…</output>
+  <script type="module" src="./game/main.js"></script>
+</body>
+</html>

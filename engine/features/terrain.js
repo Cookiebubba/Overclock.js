@@ -1,0 +1,15 @@
+// Cooked height tiles, selection, streaming and CPU collision.
+export {openTerrain} from '../src/terrain/load.js'
+export {terrainStream} from '../src/terrain/stream.js'
+export {tileFrame,tileKey,tilesAt,decodeTile} from '../src/terrain/tile.js'
+export {lodRanges,morphRange,selectTiles} from '../src/terrain/quadtree.js'
+export {nodeTerrain,patches,terrainMesh,drawnSurface} from '../src/terrain/mesh.js'
+export {surfaceAt,heightField,collisionRing,tileMesh} from '../src/terrain/collision.js'
+export {scatter,placed} from '../src/terrain/placement.js'
+export {parentTile,quantise,encodeTile} from '../src/terrain/tile.js'
+export {gridCells} from '../src/terrain/mesh.js'
+export {sculptor,fillTile,describe,classify,gradientTexels,hollowByte,screeByte,GRADIENT_RANGE,
+  resample,shadingTexels,ledges,axis} from '../src/terrain/fill.js'
+export {lattice,ridged} from '../src/terrain/noise.js'
+export {smooth,gullies,carve,benches,relief,straddle} from '../src/landform.js'
+export {centreLine,roadField,roadSample,roadFinish,roadBed} from '../src/roads.js'

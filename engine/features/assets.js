@@ -1,0 +1,12 @@
+// Load cooked packages and optionally reuse work across visits.
+export {openTexturePackage,chooseTextureTarget,textureFromKTX} from '../src/texture-package.js'
+export {openScene,sceneLiquids} from '../src/scene/package.js'
+export {imageLayers,loadImageLayers,loadImageMap} from '../src/render/image-layers.js'
+export {packMap} from '../src/render/cutout.js'
+export {slopeMap} from '../src/render/slope-map.js'
+export {cachedCook,browserStore,memoryStore} from '../src/scene/cook-cache.js'
+export {keepAnswers} from '../src/kept-answers.js'
+export {recordShaders,shaderLibrary,packShaders,fetchShaders} from '../src/render/shader-library.js'
+export {packFields,openFieldPackage,preparedFields} from '../src/scene/field-package.js'
+export {detailPool,promoteMaps} from '../src/detail-pool.js'
+export {readPage,decodePage,verifyPage,digestHex} from '../src/chunk.js'

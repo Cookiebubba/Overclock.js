@@ -1,0 +1,6 @@
+export * from '../src/layered/index.js'
+export {boot,tyre,sheet} from '../src/layered/marks.js'
+export {tiling,layerMasks,layerSample,tilePattern,projectedSlope,projectedNormal} from '../src/render/layer-sample.js'
+export {coats,coatControls,coatDefaults,textureRelief,reliefWindow} from '../src/material-coats.js'
+export {traceHeight,stoneSurface} from '../src/relief.js'
+export {scalar,triple,pair,rgba} from '../src/surface-types.js'
