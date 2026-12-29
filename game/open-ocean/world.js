@@ -38,7 +38,7 @@ export async function oceanWorld({canvas, camera, state, update, ready, failed})
         ground: () => -500, bodies: [sea], ahead: 0, wind: sea.wind, wetEdges: false, clock: () => time,
         // The engine scales wind roughness with swell. Keep the wind sea
         // visible even when the long waves are low.
-        surface: {shelter: 1.62}
+        surface: {shelter: 1.54}
       },
       clock: () => ({time, hour: state.minutes / 60}),
       update(now, id, {delta}) {
@@ -57,6 +57,11 @@ export async function oceanWorld({canvas, camera, state, update, ready, failed})
       after(id) { if (id === 3) ready() },
       onError: failed
     })
+    // Open swells only break in patches. Keep both the foam and the
+    // light scattered by bubbles below it from whitening entire crests.
+    const {foamGain, milk} = view.water.surface.uniforms
+    foamGain.value = .066
+    milk.value = .08
     view.start()
     return {resize, dispose}
   } catch (error) {

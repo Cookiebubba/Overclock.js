@@ -9,8 +9,8 @@ export const sea = {
   // Independent long swell and a shorter crossing sea. Their variances
   // add to the selected significant wave height.
   swell: [
-    {height: maxSwell * .96, period: 6.4, towards: [.38, 1], spread: 12},
-    {height: maxSwell * .28, period: 3.24, towards: [-.67, 1], spread: 15}
+    {height: maxSwell * .96, period: 6.4, towards: [.38, 1], spread: 21},
+    {height: maxSwell * .28, period: 3.72, towards: [-.67, 1], spread: 24}
   ]
 }
 export const weather = {

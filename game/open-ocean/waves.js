@@ -1,5 +1,7 @@
-import {skyLight} from './sky.js'
 import {randomStream} from '../../engine/src/procedural.js'
+import {WANDER, SWELLS} from '../../engine/src/water/sea.js'
+import {maxSwell} from './environment.js'
+import {skyLight} from './sky.js'
 
 export const longCount = 24
 const modes = 64
@@ -84,7 +86,10 @@ void main() {
     move.xy *= sharpness;
     orbit = .5+vec4(move/extent,1.-det);
   #endif
-  gl_FragColor = .5+vec4(slope,0.,1.-det);
+  // Store coverage before mipmapping. A pixel containing a few breaking
+  // wavelets still shows flecks of foam when its mean slope is flat.
+  float breaking = smoothstep(.12,.47,1.-det);
+  gl_FragColor = vec4(slope+.5,breaking,1.5-det);
 }`
 
 const waveMap = /* glsl */ `
@@ -98,54 +103,113 @@ float breeze() { return .35 + .72*smoothstep(0.,.4,swell) + .23*swell; }
 float strain(float packing) { return clamp(1.+packing*2.9,.42,1.65); }
 `
 
+// Use the engine's spatial modulation at each vertex. Sampling these
+// patterns once at the camera makes entire wave trains move with the eye.
+export function swellUniforms(waves) {
+  const packed = values => ({value: new Float32Array(values)})
+  return {
+    longWaves: packed(waves.flatMap(w => [w.k*w.x, w.k*w.z, w.amplitude, 1/w.k])),
+    phases: packed(waves.flatMap(w => [w.phase, w.omega, w.wander[0]])),
+    bends: packed(waves.flatMap(w => w.wander.slice(1))),
+    patterns: packed(WANDER.flatMap(group => group.sums.flat(2)))
+  }
+}
+
+const margin = {base: 1.2, perMetre: 1.05}
+
+// The first and last rows enclose the sea visible through the lens,
+// including room for waves to displace the edges. Space the rows nearly
+// uniformly under the eye, then stretch the last few out to the horizon.
+export function waterGrid(height, pitch, fov, swell) {
+  const pad = margin.base + margin.perMetre * swell
+  const dip = Math.max(0, -pitch)
+  const near = Math.PI / 2 - dip - fov / 2
+  const far = dip - fov / 2 - .025 // leave room for the curvature of the sea
+  const start = (height - Math.sign(near) * pad) * Math.tan(near) - pad
+  const end = far <= 0 ? 120000 : Math.min(120000, (Math.max(0, height) + pad) / Math.tan(far) + pad)
+  const scale = Math.max(1.25, height * .86)
+  const first = Math.asinh(start / scale)
+  const span = Math.asinh(end / scale) - first
+  const tail = Math.max(0, span - 4.9)
+  return [first, span - tail, tail, scale]
+}
+
 export const surfaceVertex = waveMap + /* glsl */ `
-uniform vec4 longWaves[${longCount}];
+uniform vec4 longWaves[${longCount}], bends[${longCount}];
+uniform vec3 phases[${longCount}], patterns[${6 * WANDER.length}];
+uniform float seconds;
 uniform sampler2D motion, lift;
-uniform float rows;
+uniform vec4 reach;
+uniform vec2 grid;
 void main() {
-  // Concentrate rings near the eye. The derivative of radius gives
-  // the spacing in metres, also used to stop under-sampled waves folding.
-  float u = uv.y;
-  float u6 = u*u*u*u*u*u;
-  float radius = .7*(exp(u*(6.9+5.15*u6))-1.);
-  float cell = (radius+.7)*(6.9+36.05*u6)/rows;
-  float angle = uv.x * 6.2831853;
-  vec2 offset = vec2(sin(angle),cos(angle))*radius;
+  float u = uv.y, u2 = u*u, u5 = u2*u2*u;
+  float row = reach.x+u*(reach.y+reach.z*u5);
+  float along = reach.w*sinh(row);
+  float dy = reach.w*cosh(row)*(reach.y+6.*reach.z*u5)*grid.y;
+  vec2 right = vec2(viewMatrix[0].x,viewMatrix[2].x);
+  vec2 forward = vec2(right.y,-right.x);
+  float dip = clamp(viewMatrix[1].z,0.,1.);
+  float levelView = sqrt(max(0.,1.-dip*dip));
+  float margin = ${margin.base} + ${(margin.perMetre * maxSwell).toFixed(3)}*swell;
+  float depth = max(0.,levelView*along+cameraPosition.y*dip);
+  float width = margin+(depth+margin*1.45)/projectionMatrix[0][0];
+  float side = (2.*uv.x-1.)*width;
+  vec2 offset = forward*along + right*side;
+  float cell = max(dy,2.*width*grid.x);
   vec2 pos = cameraPosition.xz + offset;
   vec2 move = vec2(0.);
   float level = 0.;
   slope = vec2(0.);
-  compression = 0.;
-  for(int i=0; i<${longCount}; i++){
+  vec3 fold = vec3(0.);
+  // Match sea.js wander() in world space. Each scale contributes a
+  // pair of values shared by the waves in that range of wavelengths.
+  vec2 variation[${WANDER.length}];
+  for (int i=0; i<${WANDER.length}; i++) {
+    vec2 pair = vec2(0.);
+    for (int j=0; j<3; j++) {
+      int a = 6*i+j;
+      pair += sin(vec2(dot(patterns[a],vec3(pos,1.)),dot(patterns[a+3],vec3(pos,1.))));
+    }
+    variation[i] = .8164966*pair;
+  }
+  for (int i=0; i<${longCount}; i++) {
     vec4 wave = longWaves[i];
-    float k = length(wave.xy);
-    float phase = dot(wave.xy,pos)+wave.z;
-    float a = wave.w*swell*(1.-smoothstep(.65,2.5,k*cell));
+    vec3 p = phases[i];
+    vec2 local = variation[int(p.z)];
+    vec2 dir = wave.xy*wave.w;
+    float phase = dot(wave.xy,pos)+p.x-p.y*seconds+dot(bends[i].xy,local);
+    float high = wave.z*(${1 / Math.hypot(1, SWELLS)}+dot(bends[i].zw,local));
+    float a = high*swell*(1.-smoothstep(.68,2.65,cell/wave.w));
     float y = a*cos(phase);
     vec2 delta = wave.xy*(a*sin(phase));
-    move -= delta/k;
+    move -= delta*wave.w;
     level += y;
     slope += delta;
-    compression += k*y;
+    fold += vec3(dir*dir,dir.x*dir.y)*(y/wave.w);
   }
+  // Account for the direction of each swell when the two cross.
+  vec2 diagonal = 1.-fold.xy;
+  float det = diagonal.x*diagonal.y - fold.z*fold.z;
+  compression = 1.-det;
+  slope = (diagonal.yx*slope + fold.z*slope.yx)/max(.42,det);
   // The undisturbed position carries the small ripples with the swell.
   patchUV = pos;
   vec2 p = pos/CHOP;
   vec4 chop = textureLod(motion,p,0.)-.5;
   if (cell>.18 && cell<1.65) {
-    // Let a coarse ring see the mean on both sides along its radius.
-    vec2 d = offset/max(radius,.001)*(.39*cell/CHOP);
+    // Average along the depth of a cell as the rows get farther apart.
+    vec2 d = forward*(.39*dy/CHOP);
     vec4 sides = textureLod(motion,p+d,0.)+textureLod(motion,p-d,0.)-1.;
     chop = mix(chop,sides*.5,.61*smoothstep(.18,.6,cell));
   }
   vec3 small = textureLod(lift,pos/RIPPLE,0.).xyz-.5;
-  float power = breeze()*strain(compression*.51);
+  float power = breeze()*strain(compression*.34);
   vec3 wind = chop.xyz*${windSea.range}*(1.-smoothstep(.45,1.65,cell));
   wind += small*${ripples.range}*strain(chop.w)*(1.-smoothstep(.055,.16,cell));
   move += wind.xy*power;
   level += wind.z*power;
   // Drop the distant surface with Earth's curvature.
-  point = vec3(pos.x+move.x, level - radius*radius/12742000., pos.y+move.y);
+  point = vec3(pos.x+move.x, level - dot(offset,offset)/12742000., pos.y+move.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(point,1.);
 }`
 
@@ -168,45 +232,65 @@ void main() {
   vec4 alt = texture2D(chop,turn*patchUV/24.,-.32)-.5;
   alt.rg *= turn;
   w = mix(w,alt,.34*distant);
-  vec4 r = texture2D(ripple,patchUV/RIPPLE)-.5;
-  vec4 tiny = texture2D(capillary,patchUV/TINY+r.rg*.035)-.5;
-  tiny *= 1.-smoothstep(.008,.032,span);
-  r *= 1.-smoothstep(.034,.14,span);
-  float steep = compression + .47*w.a + .28*r.a + .27*mid.a*distant;
-  float gain = breeze()*strain(compression*.51);
-  vec2 slopes = slope/(1.-clamp(compression,-.5,.5));
+  vec4 r = vec4(0.), tiny = vec4(0.);
+  if (span < .14) {
+    r = textureLod(ripple,patchUV/RIPPLE,0.)-.5;
+    if (span < .032) {
+      tiny = textureLod(capillary,patchUV/TINY+r.rg*.035,0.)-.5;
+      tiny *= 1.-smoothstep(.008,.032,span);
+    }
+    r *= 1.-smoothstep(.034,.14,span);
+  }
+  float gain = breeze()*strain(compression*.34);
+  vec2 slopes = slope;
   slopes += gain*(w.rg+strain(w.a)*(r.rg + strain(r.a)*tiny.rg));
-  slopes += (.24*swellBand.rg*turn+.44*mid.rg)*gain*distant;
+  slopes += (.30*swellBand.rg*turn+.49*mid.rg)*gain*distant;
   vec3 n = normalize(vec3(slopes.x,1.,slopes.y));
   vec3 ray = reflect(-v,n);
   ray.y = abs(ray.y);
   float day = smoothstep(-.14,.05,sun.y);
   float noon = smoothstep(.05,.52,sun.y);
   float facing = clamp(dot(v,n),0.,1.);
-  float fresnel = .026 + .60*pow(1.-facing,4.5);
+  float fresnel = .0204+.9796*pow(1.-facing,5.);
   float mips = min(7.,3.2+log2(1.+dist*.06));
   vec3 mirror = atmosphere(ray,mips).rgb;
   // Unresolved ripples scatter a portion of the brighter horizon.
   vec3 ambient = atmosphere(normalize(ray+vec3(0.,.18,0.)),6.).rgb;
   mirror = mix(mirror,ambient,.15+distant*.48);
-  vec3 deep = mix(vec3(.01,.039,.084),vec3(.005,.136,.211),day);
-  deep += vec3(.0,.097,.142)*noon;
-  vec3 water = deep*(.58+.52*smoothstep(-.8,.95,point.y)+.85*steep);
-  vec3 color = mix(water,mirror*vec3(.86,.97,1.03),pow(fresnel,.81));
   vec3 light = source();
+  float cover = atmosphere(light,3.).a;
+  float visible = cover*smoothstep(-.025,.025,light.y);
+  // Water transmits extra light through a thin, backlit crest. From
+  // above, the direction of the face drives its brightness.
+  vec3 deep = mix(vec3(.012,.023,.04),vec3(.033,.119,.147),day);
+  deep += vec3(.0,.049,.075)*noon;
+  float through = max(0.,-dot(v.xz,light.xz));
+  float lip = smoothstep(.10,.43,compression+.2*w.a);
+  float lit = dot(n,light)-light.y;
+  vec3 water = deep*(1.+visible*.34*lit);
+  water += vec3(.06,.087,.073)*visible*day*lip*through*through;
+  vec3 skyColor = mirror * vec3(.82,.92,.99);
+  float reflection = fresnel/(1.+fresnel*(.74+.32*distant));
+  vec3 color = sqrt(mix(water*water,skyColor*skyColor,reflection));
   vec3 halfDir = normalize(v+light);
   float e = distance(n,halfDir);
-  float cover = atmosphere(light,3.).a;
-  float spread = .041+.075*smoothstep(8.,150.,dist);
+  float spread = .037+.079*smoothstep(.012,.45,span);
   float glitter = exp(-e*e/(spread*spread));
   float halo = exp(-dot(ray-light,ray-light)*88.);
   float sheen = exp(-length(ray-light)*6.1);
-  float visible = cover*smoothstep(-.025,.025,light.y);
-  color += visible*radiance() * (.4*sheen + (.48*halo + 3.3*glitter*(1.-distant*.9) + .09*exp(-e*10.))*(.35+fresnel));
-  float foam = smoothstep(.23,.435,steep+tiny.a*.38 + w.a*.09);
-  foam *= (.19+.75*swell)*smoothstep(-.46,.26,w.a+tiny.a+.3*tiny.g);
-  color = mix(color,mix(vec3(.29,.41,.52),vec3(.92,.95,1.),day),foam*.89);
+  color += visible*radiance() * (.32*sheen + (.55*halo + 3.75*glitter*(1.-distant*.87) + .09*exp(-e*10.))*(.35+fresnel));
+  // Both scales must crowd together for a bright whitecap.
+  float lipFoam = smoothstep(.26,.60,compression+.14*mid.a*distant);
+  float spray = clamp(w.b+.50+.53*r.a+.34*tiny.a,0.,1.);
+  float foam = lipFoam*(.09+.81*spray) + .16*spray*smoothstep(.12,.39,compression+.23*w.a);
+  foam *= .14+.84*swell;
+  vec3 white = mix(vec3(.15,.19,.23),vec3(.73,.695,.688),day);
+  white += vec3(.18,.23,.26)*noon;
+  color = mix(color, white, foam);
   float fog = 1. - exp(-dist*.00014);
-  color = mix(color,atmosphere(-v,4.).rgb*.71,fog*.84);
+  // Horizon color has no well-defined azimuth directly under the camera.
+  vec3 air = vec3(.064,.082,.11)+vec3(.37,.43,.50)*day;
+  if (v.y < .86) air = mix(atmosphere(-v,4.).rgb*.71,air,smoothstep(.08,.86,v.y));
+  color = mix(color,air,fog*.84);
   gl_FragColor = vec4(color,1.);
 }`

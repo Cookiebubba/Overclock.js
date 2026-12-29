@@ -1,11 +1,14 @@
 // On HTTP and devices without WebGPU, use the same sun, weather definitions
 // and Overclock sea spectrum with the engine's bundled WebGL renderer.
 import * as T from '../../engine/node_modules/three/build/three.module.js'
-import {seaState, seaAt, wander, SWELLS} from '../../engine/src/water/sea.js'
+import {seaState, seaAt} from '../../engine/src/water/sea.js'
 import {weatherNumbers} from '../../engine/src/clouds/kinds.js'
 import {sea, orbit, maxSwell, weather} from './environment.js'
 import {cloudShader, noiseVolume, skyShader} from './sky.js'
-import {capillaries, longCount, oceanShader, ripples, spectrum, surfaceVertex, windSea, windShader} from './waves.js'
+import {
+  capillaries, longCount, oceanShader, ripples, spectrum, surfaceVertex,
+  swellUniforms, waterGrid, windSea, windShader
+} from './waves.js'
 
 const screenVertex = `
 varying vec2 coord;
@@ -42,7 +45,6 @@ export function oceanGL({canvas, camera, state, update, ready}) {
   const sun = new T.Vector3(), noise = keep(noiseVolume(T))
   const params = new T.Vector4(), wind = new T.Vector2()
   const elapsed = {value: 0}, height = {value: state.swell / maxSwell}
-  const waves = longSea.waves.map(() => new T.Vector4())
   const shared = {sun: {value: sun}, seconds: elapsed, clouds: {value: params}}
   const lighting = {...shared, sky: {value: sky.texture}}
   const quad = keep(new T.PlaneGeometry(2, 2))
@@ -75,11 +77,15 @@ export function oceanGL({canvas, camera, state, update, ready}) {
   }
   const chop = band(windSea), ripple = band(ripples), tiny = band(capillaries)
   const background = mesh(skyShader, lighting)
-  const rows = light ? 152 : 280
-  const grid = keep(new T.PlaneGeometry(1, 1, light ? 224 : 432, rows))
+  const rows = light ? 148 : 248
+  const columns = light ? 210 : 368
+  const reach = new T.Vector4()
+  const fov = T.MathUtils.degToRad(camera.fov)
+  const grid = keep(new T.PlaneGeometry(1, 1, columns, rows))
   const surface = mesh(oceanShader, {
-    ...lighting, swell: height, longWaves: {value: waves},
-    rows: {value: rows}, motion: chop.offset, lift: ripple.offset,
+    ...lighting, swell: height, ...swellUniforms(longSea.waves),
+    grid: {value: new T.Vector2(1/columns, 1/rows)}, reach: {value: reach},
+    motion: chop.offset, lift: ripple.offset,
     chop: chop.slope, ripple: ripple.slope, capillary: tiny.slope
   }, grid, surfaceVertex)
   const scene = new T.Scene()
@@ -88,7 +94,6 @@ export function oceanGL({canvas, camera, state, update, ready}) {
 
   let last, cloud, minutes, skyTime = -Infinity
   const eye = new T.Vector3()
-  const mood = new Float64Array(8)
   function draw(target, object) {
     renderer.setRenderTarget(target)
     renderer.render(object, camera)
@@ -100,17 +105,10 @@ export function oceanGL({canvas, camera, state, update, ready}) {
     const t = elapsed.value += dt
     height.value = T.MathUtils.damp(height.value, state.swell / maxSwell, 10, dt)
     update(dt, (x, z) => water.level(x, z, t, height.value))
-    const {x, z} = camera.position
-    // Evaluate the engine's slow variations at the eye. Shorter crests
-    // ride on these waves in the vertex shader.
-    wander(x, z, mood)
-    longSea.waves.forEach((w, i) => {
-      const [group, a, b, c, d] = w.wander
-      const u = mood[2 * group], v = mood[2 * group + 1]
-      const phase = w.phase + a * u + b * v - w.omega * t
-      const amplitude = w.amplitude * (c * u + d * v + 1 / Math.hypot(1, SWELLS))
-      waves[i].set(w.k * w.x, w.k * w.z, phase, amplitude)
-    })
+    reach.fromArray(waterGrid(camera.position.y, camera.rotation.x, fov, height.value * maxSwell))
+    // Keep the sky map for reflections, but skip the full-screen sky when
+    // the top of the view is safely below the curved horizon.
+    background.visible = camera.position.y < 12 || camera.rotation.x + fov/2 > -.05
     if (cloud !== state.cloud || minutes !== state.minutes ||
         camera.position.distanceTo(eye) > 12 || t - skyTime > (software ? 4 : .25)) {
       cloud = state.cloud
