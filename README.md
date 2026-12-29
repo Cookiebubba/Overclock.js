@@ -20,6 +20,14 @@ Chrome opens the world. If it stays closed, open [127.0.0.1:6021](http://127.0.0
 
 Everything you need to run offline is included. Keep both `node_modules` folders and skip `npm install` so the bundled libraries stay intact.
 
+### Fly over the ocean
+
+With the server running, open `/game/open-ocean.html` for a [sunset flight](game/open-ocean.html). Drag to look, fly with **WASD**, descend with **Q** and climb with **E**. Hold **Shift** for speed. On touchscreens, drag with one finger to look or two to fly. Pinch to climb and spread to descend.
+
+Set the swell height, time of day and clouds in the panel. **O** looks down from 900 metres with 6 m swells. **R** restores the starting view, **H** hides the controls and **F** toggles fullscreen.
+
+The [example](game/open-ocean/main.js) uses Overclock's WebGPU water and sky when available. Append `?webgl2` to try the WebGL2 fallback or `?webgl2&overhead` for its aerial view. Both use the same [sea and weather settings](game/open-ocean/environment.js).
+
 ## Put the sun on the horizon
 
 Add these two lines just below [the settings in game/main.js](game/main.js#L39) and reload.
