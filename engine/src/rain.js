@@ -1,11 +1,14 @@
 import {movingObject} from './scene/motion.js'
 import { riverHeight } from './river.js'
 import * as T from "../node_modules/three/build/three.webgpu.js"
-import { positionLocal, positionWorld, positionView, uv, uniform, cameraPosition, cameraWorldMatrix,
+import { positionGeometry, positionLocal, positionWorld, positionView, uv, uniform, cameraPosition, cameraWorldMatrix,
   texture, screenUV, vec2, vec3, vec4, attribute, smoothstep, sin, cos, mix, varying,time } from "../node_modules/three/build/three.tsl.js"
 
 // Depth-tested alternative to the separate rainfall compositing pass.
-export function rainStreaks(scene,count=9000){
+// wind: horizontal [x,z] drift in m/s. Taper fades both ends of the streak.
+export function rainStreaks(scene,count=9000,{wind=[1.4,.7],taper=false}={}){
+  if(!Array.isArray(wind)||wind.length!==2||!Number.isFinite(wind[0])||!Number.isFinite(wind[1]))
+    throw TypeError('Rain wind needs [x,z] in metres per second')
   const g=new T.InstancedBufferGeometry(),plane=new T.PlaneGeometry()
   g.index=plane.index
   g.setAttribute('position',plane.attributes.position)
@@ -15,12 +18,14 @@ export function rainStreaks(scene,count=9000){
   for(let i=0;i<seeds.length;i++)seeds[i]=(seed=Math.imul(seed,16807)>>>0)/4294967296
   g.setAttribute('drop',new T.InstancedBufferAttribute(seeds,3))
   const m=new T.MeshBasicNodeMaterial({transparent:true,depthWrite:false,fog:false,side:T.DoubleSide})
-  const drift=vec3(1.4,-11,.7),extent=vec3(22,14,22)
+  const drift=vec3(wind[0],-11,wind[1]),extent=vec3(22,14,22)
   const p=attribute('drop','vec3').add(drift.mul(time).sub(cameraPosition).div(extent)).fract().sub(.5).mul(extent)
   const right=cameraWorldMatrix.mul(vec4(1,0,0,0)).xyz
   m.positionNode=cameraPosition.add(p).add(drift.mul(positionLocal.y.mul(.016))).add(right.mul(positionLocal.x.mul(.009)))
   m.colorNode=vec3(.63,.75,.87)
   m.opacityNode=smoothstep(1,4,positionWorld.distance(cameraPosition)).mul(.19)
+  // In the fragment positionLocal already contains the drop's translation.
+  if(taper)m.opacityNode=m.opacityNode.mul(positionGeometry.y.abs().mul(2).oneMinus())
   const mesh=new T.Mesh(g,m)
   mesh.frustumCulled=mesh.visible=false
   scene.add(mesh)

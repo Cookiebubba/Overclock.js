@@ -45,6 +45,8 @@ export function boxOf(object){
 export function placeOf(m,out={}){
   const o=m.object,[sx,sy,sz]=m.size
   if(o.matrixWorld){
+    // Water runs before the renderer updates the scene.
+    o.updateWorldMatrix?.(true,false)
     const e=o.matrixWorld.elements,[cx,cy,cz]=m.centre
     out.x=e[0]*cx+e[4]*cy+e[8]*cz+e[12];out.y=e[1]*cx+e[5]*cy+e[9]*cz+e[13];out.z=e[2]*cx+e[6]*cy+e[10]*cz+e[14]
     // Half of each side as it lies in the world.
@@ -84,8 +86,9 @@ export function splashOf({x,y,z,speed,size,deep=1,way=[0,0]}){
 }
 
 // at(x, z, time): {level, depth, flow} or null (water.at). push, toss: ways
-// to a push on the water and to drops in the air.
-export function waterMovers({at,push,toss,sheet=()=>{}}){
+// to a push on the water and to drops in the air. now: the water clock,
+// which keeps running even while there is nothing here to update.
+export function waterMovers({at,push,toss,sheet=()=>{},now}){
   const list=new Map(),later=[]
   let clock=0,dice=1
   const roll=()=>(dice=Math.imul(dice,16807)>>>0||1)/4294967296
@@ -97,7 +100,7 @@ export function waterMovers({at,push,toss,sheet=()=>{}}){
     return ()=>list.delete(object)
   }
 
-  function splash({at:place,speed=4,size=.3,way=[0,0]},time=clock){
+  function splash({at:place,speed=4,size=.3,way=[0,0]},time=now?.()??clock){
     const [x,z]=place.length>2?[place[0],place[2]]:place,w=at(x,z,time)
     if(!w)return false
     const s=splashOf({x,y:w.level,z,speed,size,deep:w.depth??9,way})

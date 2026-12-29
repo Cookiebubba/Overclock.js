@@ -252,15 +252,16 @@ export function wetGround({fields,scene,foam=null,gain=float(1),grain:fineness=(
   material.transparent=true;material.premultipliedAlpha=true;material.depthTest=false;material.depthWrite=false;material.fog=false;material.lights=false
   material.vertexNode=vec4(positionGeometry.xy,0,1)
   // The sky's light may come after this, or change with the hour.
-  let environment
+  let environment,dry=null
+  const raw=depthCopy.sample(screenUV).level(0).r
+  const view=getViewPosition(screenUV,raw,cameraProjectionMatrixInverse).toVar()
+  const at=cameraWorldMatrix.mul(vec4(view,1)).xyz.toVar()
   const look=()=>Fn(()=>{
     // (Under water it is not seen: what shows through that is the scene as it was.)
     const covered=covers?covers().toVar():float(0)
     If(covered.greaterThanEqual(1),()=>{Discard()})
-    const raw=depthCopy.sample(screenUV).level(0).r
-    const view=getViewPosition(screenUV,raw,cameraProjectionMatrixInverse).toVar()
     If(view.z.lessThan(u.far.negate()),()=>{Discard()})
-    const at=cameraWorldMatrix.mul(vec4(view,1)).xyz.toVar()
+    if(dry)If(dry,()=>{Discard()})
     const d=read({damps:texture(fields.nodes.damp.value,vec2(0)),surfaces:fields.nodes.surface,states:fields.nodes.state,smp:fields.smp,at,grids:fields.grids,datum:fields.datum,tide:fields.tide,laps}).toVar()
     if(mist){
       // (Water runs down over steep rock there: from near one sees it shine.)
@@ -429,7 +430,9 @@ export function wetGround({fields,scene,foam=null,gain=float(1),grain:fineness=(
   // (The sky also when it is only compiled: with another it is another shader.)
   mesh.onBeforeRender=(renderer,scene,camera)=>{light();if(!compiling(renderer))before(renderer,camera)}
   let lower=false
-  return {mesh,material,uniforms:u,light,
+  return {mesh,material,uniforms:u,light,at,
+    // A custom fragmentNode bypasses NodeMaterial's ordinary mask.
+    setDry(node){dry=node;material.fragmentNode=look();material.needsUpdate=true},
     // The spray of a large fall is seen from far away, and so is a lake that
     // has run out (`low`: some water stands lower than as a rule).
     look(low=lower){lower=low;u.far.value=Math.max(far,low?600:0,...(mist?.clouds??[]).map(c=>60*c.row[6]))},

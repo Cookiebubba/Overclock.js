@@ -78,13 +78,20 @@ function queueSettings(s){
 // for as soon as the light is there, while clouds and water are still made. A
 // function is called right before, for a scene that hides what is not all there
 // yet: what is not drawn then has its shaders asked for by compile().
+// With world-owned water on WebGPU, one such pass runs automatically and
+// finishes here. Set prepare:false if render hooks need the returned world.
+// onProgress({source,stage,completed,total}) counts startup milestones for
+// world and owned water separately. World ready precedes the first draw.
 export async function createWorld({renderer,scene,camera,root=scene,sun=null,fill=null,lights=[],toSun=null,
   settings={},quality=worldQuality(renderer.backend.device,settings),geo,lumen,media,air,water,field,impacts,
-  shadowMoving,sunCoverage,prepared,skyAir,exposure,clock,wind=null,prepare=false,update,visibility,effects,overlay,after,paused,onError,onAttach}){
+  shadowMoving,sunCoverage,prepared,skyAir,exposure,clock,wind=null,prepare,update,visibility,effects,overlay,after,paused,onError,onAttach,onProgress}){
   // How long each part took stands in the browser's own timeline.
   let stage=performance.now()
   const passed=name=>{performance.measure('world: '+name,{start:stage});stage=performance.now()}
+  const report=(stage,completed)=>onProgress?.({source:'world',stage,completed,total:3})
+  report('starting',0)
   const {profile,tier}=quality
+  const requestedSky=settings.sky!=null
   const s=resolve(settings,tier,lumen)
   const post=worldPost(profile,s)
   const blend=s.skyblend==null?0:Number(s.skyblend)
@@ -114,7 +121,7 @@ export async function createWorld({renderer,scene,camera,root=scene,sun=null,fil
   // (Ground alone is enough: water can be poured on it.)
   if(s.water!=='off'&&(water?.bodies||water?.ground||s.water?.bodies)&&!water?.update){
     const {createWater,waterLevel}=await import('../water/water.js')
-    water=ownWater=await createWater({renderer,scene,camera,sun,quality:waterLevel(tier),...(typeof s.water==='object'?s.water:{}),...water})
+    water=ownWater=await createWater({renderer,scene,camera,sun,onProgress,quality:waterLevel(tier),...(typeof s.water==='object'?s.water:{}),...water})
   }else if(s.water==='off'||!water?.update)water=null
   if(ownWater)passed('water begun')
   const waterThere=ownWater?.settled()
@@ -225,9 +232,11 @@ export async function createWorld({renderer,scene,camera,root=scene,sun=null,fil
     daylight.update(s.fixedclock==='on'?0:performance.now())
   }
   passed('sky and finish')
+  report('sky and finish',1)
   const sources=prepared??await worldSources({renderer,scene,camera,root,settings:s,tier,sun,fill,finish,shadowPage,shadowMoving,
     geoOptions:geo,fieldOptions:lumen,ahead})
   passed('light')
+  report('light',2)
   // Who is in the scene and what has moved is found out once a picture (scene/roll-call.js).
   if(s.rollcall!=null&&!['on','off'].includes(s.rollcall))throw RangeError('Use rollcall=on or off')
   const roll=s.rollcall==='off'?null:attend(scene)
@@ -240,10 +249,12 @@ export async function createWorld({renderer,scene,camera,root=scene,sun=null,fil
     await (await import('./exposure.js')).cameraExposure(renderer,finish.pass,s.expose,!!finish.balance,cloudImage?.meters?()=>cloudImage.source:null):null
   // Those of the picture have the longest way of all.
   let early=null
-  if(prepare){
+  const automatic=prepare===undefined&&ownWater&&!prepared&&renderer.backend.isWebGPUBackend&&
+    renderer.backend.device?.createRenderPipelineAsync&&renderer.backend.pipelineUtils?.createRenderPipeline
+  if(automatic||prepare){
     if(typeof prepare==='function')prepare()
     early=compile({shadows:true,rounds:1})
-    // (A failure is thrown where it is awaited, in the next compile.)
+    // A failure is thrown below, or in the caller's compile for explicit prepare.
     early.catch(()=>{})
     passed('shaders asked for')
   }
@@ -375,12 +386,19 @@ export async function createWorld({renderer,scene,camera,root=scene,sun=null,fil
       for(const key of keys)if(Object.hasOwn(s,key))omitted[key]??=reason
     }
     if(!shadowPage||active.sun!=='cache')absent(['shadowretain'],'No active cached shadow page')
-    if(!geometry&&!sources.clusters)absent(['dagshare','dagdraws','dagsmall','dagbins','dagcore','dagsun','dagshadow','dagsink','tau','prepass','dagcompile','dagslice'],'No active cluster draw')
+    if(!geometry&&!sources.clusters){
+      absent(['dagshare','dagdraws','dagsmall','dagbins','dagcore','dagsun','dagshadow','dagsink','prepass','dagcompile','dagslice'],'No active cluster draw')
+      if(active.tau==null)absent(['tau'],'No active cluster draw')
+    }
     if(geometry&&s.prepass&&s.prepass!=='off'&&!active.prepass)omitted.prepass='No eligible cluster depth draws'
     if(!gi&&s.expose&&s.expose!=='off'&&!meter)omitted.expose='No active field lighting'
-    if(!gi)absent(['follow','sky','probes','volume','fieldatlas','fieldmb','fieldform'],'No active field lighting')
-    if(s.sky==='match'&&gi?.sky!=='match')omitted.sky='No matching hemisphere light'
-    if(s.sky==='environment'&&gi?.sky!=='environment')omitted.sky=gi?.skyFallback??'No environment sky in the field'
+    if(!gi)absent(['follow','probes','volume','fieldatlas','fieldmb','fieldform'],'No active field lighting')
+    // Daylight chooses a default for field lighting even in a scene without it.
+    if(requestedSky){
+      if(!gi)omitted.sky='No active field lighting'
+      else if(s.sky==='match'&&gi.sky!=='match')omitted.sky='No matching hemisphere light'
+      else if(s.sky==='environment'&&gi.sky!=='environment')omitted.sky=gi.skyFallback??'No environment sky in the field'
+    }
     if(gi&&!gi.meshes)absent(['fieldatlas','fieldmb'],'No mesh fields')
     if(!merged)absent(['drawshadows','drawcull','drawcullorder','drawdepth','drawrest','drawskip'],'No merged draw')
     if(s.queuemode&&s.queuemode!==loop.queueMode)omitted.queuemode='The pacing cap or single frame queue takes precedence'
@@ -434,10 +452,7 @@ export async function createWorld({renderer,scene,camera,root=scene,sun=null,fil
     return made
   }
   const stop=()=>{pending?.cancel();loop.stop()}
-  await madeWater
-  await waterThere
-  if(ownWater)passed('water waited for')
-  return {loop,finish,lighting,meter,daylight,media,water,shadowPage,coverage,pending,merged,cook:sources.cook,setWeather:daylight?.setWeather,setClimate:daylight?.clouds?.setClimate??null,setCloudQuality:daylight?.clouds?.setQuality??null,placeWeather:daylight?.clouds?.placeWeather??null,
+  const world={loop,finish,lighting,meter,daylight,media,water,shadowPage,coverage,pending,merged,cook:sources.cook,setWeather:daylight?.setWeather,setClimate:daylight?.clouds?.setClimate??null,setCloudQuality:daylight?.clouds?.setQuality??null,placeWeather:daylight?.clouds?.placeWeather??null,
     // The sky as a file, see sky-file.js.
     saveSky:daylight?.clouds?.hold?async options=>(await import('../clouds/sky-file.js')).saveSky({renderer,daylight,clouds:daylight.clouds},options):null,
     liftWeather:daylight?.clouds?.liftWeather??null,weatherAt:daylight?.clouds?.weatherAt??null,weatherSystems:daylight?.clouds?.weatherSystems??null,weather:daylight?.clouds?.weather??null,wind:breeze,cloudAt:daylight?.clouds?.cloudAt??null,rainAt:daylight?.clouds?.rainAt??null,wetAt:daylight?.clouds?.wetAt??null,windAt:daylight?.clouds?.windAt??null,get breeze(){return daylight?.clouds?.sway??null},lightning:daylight?.clouds?.lightning??null,
@@ -464,4 +479,16 @@ export async function createWorld({renderer,scene,camera,root=scene,sun=null,fil
         shadowPage?.dispose()
       }
     }}
+  try{
+    await madeWater
+    await waterThere
+    if(ownWater)passed('water waited for')
+    if(automatic){await early;early=null;passed('shaders waited for')}
+    report('ready',3)
+    return world
+  }catch(error){
+    if(early)await early.catch(()=>{})
+    world.dispose()
+    throw error
+  }
 }

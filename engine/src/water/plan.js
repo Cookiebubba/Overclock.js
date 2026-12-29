@@ -615,7 +615,9 @@ export const filled=(level,bed,over)=>level-Math.max(level-bed-over,0)*(1-smooth
 // detail: metres between the places a ground function is asked. look: of
 // bodies without one (looks.js); it only says here how muddy they are.
 export async function waterPlan({ground,solids=[],detail=.25,bodies=[],within=null,look=null,work=pieces()}={}){
-  const land=waterGround(ground,{solids,detail,within,sea:bodies.some(b=>b.type==='sea')?bodies.find(b=>b.type==='sea').level??0:null}),still=[],rivers=[],all=[],makers={lake,sea}
+  const ocean=bodies.find(b=>b.type==='sea')
+  if(ground==null&&bodies.some(b=>b.type==='lake'||b.type==='river'))throw TypeError('Water needs a ground for lakes and rivers')
+  const land=waterGround(ground,{solids,detail,within,sea:ocean?ocean.level??0:null}),still=[],rivers=[],all=[],makers={lake,sea}
   // Who has no name is called by his type: lake, the next one lake2.
   const taken=new Set(),count={}
   for(const {name} of bodies)if(name!==undefined){if(taken.has(name))throw RangeError(`Water: two bodies are called "${name}"`);taken.add(name)}

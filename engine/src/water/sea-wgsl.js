@@ -206,10 +206,11 @@ fn map_share(p: vec2f, m: vec4f, size: vec2f) -> f32 {
   let far = min(q, size * m.z - q);
   return smoothstep(0.0, 1.0, min(far.x, far.y) / (4.0 * m.z + 16.0));
 }
-// The number of a wave where the water is so deep.
+// The number of a wave where the water is so deep. Bound both depth
+// factors here and in waves: tanh(20) is 1 in f32, tanh(50) can be NaN.
 fn local_number(omega: f32, h: f32) -> f32 {
   let deep = omega * omega / 9.81;
-  return deep / sqrt(tanh(max(deep * h, 1e-4)));
+  return deep / sqrt(tanh(clamp(deep * h, 1e-4, 20.0)));
 }
 // shares: of the maps, coast and far, the same of those before; open: of none
 // of them. And where the place lies in each, and what its patterns say.
@@ -480,7 +481,7 @@ fn waves(@builtin(workgroup_id) wid: vec3u, @builtin(global_invocation_id) gid: 
       heft += whole * s * high * way;
       if (q == W.main && s > main.y) { main = vec2f(turn + l.x + l.y, s); }
     }
-    let fast = w1.z / tanh(max(local_number(w1.z, h) * h, 0.05));
+    let fast = w1.z / tanh(clamp(local_number(w1.z, h) * h, 0.05, 20.0));
     y += lift;
     v += push * fast;
     carries += heft * fast;

@@ -21,7 +21,8 @@
 // sea: the level of a sea, if there is one (the plan says so). A sea does not
 // end where the ground of a game does: from the edge on its floor falls away,
 // and where a game has no ground at all the water is deep. Land at the edge
-// goes on as land.
+// goes on as land. An open sea with no ground supplied starts DEEP metres
+// above a uniform bed, the same depth as the far end of a coastal shelf.
 //
 // Heights in metres. No Three, no GPU, no clock: the same numbers come out
 // on every machine for the same numbers in.
@@ -283,7 +284,9 @@ const AWAY=.04,DEEP=100,HOLE=30
 export function waterGround(ground,{solids=[],detail=.25,gap=GAP,within=null,sea=null}={}){
   if(ground?.isWaterGround)return ground
   let floor=null,meshes=null,edge=within
-  if(typeof ground==='function'){
+  const open=ground==null&&Number.isFinite(sea)
+  if(open)floor={height:()=>sea-DEEP}
+  else if(typeof ground==='function'){
     const f=within?(x,z)=>ground(Math.min(within[2],Math.max(within[0],x)),Math.min(within[3],Math.max(within[1],z))):ground
     floor=sampled((x,z)=>{const y=f(x,z);return y===y?y:1e4},detail)
   }
@@ -311,7 +314,8 @@ export function waterGround(ground,{solids=[],detail=.25,gap=GAP,within=null,sea
     async read(area,work=pieces(),{larger=0}={}){
       const {width:w,height:h,cell}=area
       let bed
-      if(floor)bed=Float32Array.from(await floor.read(area,work))
+      if(open)bed=new Float32Array(w*h).fill(sea-DEEP)
+      else if(floor)bed=Float32Array.from(await floor.read(area,work))
       else{
         // The floor: the lowest thing in every column that is open upwards,
         // and what stands on it.
@@ -323,7 +327,7 @@ export function waterGround(ground,{solids=[],detail=.25,gap=GAP,within=null,sea
         for(let c=0;c<bed.length;c++)if(!(bed[c]===bed[c]))bed[c]=1e4
       }
       if(bed.length!==w*h)throw RangeError('Ground: '+bed.length+' heights instead of '+w*h)
-      if(sea!==null)for(let j=0,c=0;j<h;j++)for(let i=0;i<w;i++,c++)bed[c]=under(area.origin[0]+(i+.5)*cell,area.origin[1]+(j+.5)*cell,bed[c])
+      if(sea!==null&&!open)for(let j=0,c=0;j<h;j++)for(let i=0;i<w;i++,c++)bed[c]=under(area.origin[0]+(i+.5)*cell,area.origin[1]+(j+.5)*cell,bed[c])
       // (A stone smaller than two cells is a rough bed, no obstacle.)
       for(const o of objects.near(area)){
         if(Math.max(o.box[3]-o.box[0],o.box[5]-o.box[2])<Math.max(cell*1.6,larger))continue

@@ -10,6 +10,7 @@ import {waterPicture,pictureKernels} from './picture.js'
 import {waterSurface} from './surface.js'
 import {lightMap} from './light-map.js'
 import {wetGround} from './wet-ground.js'
+import {waterExclusions} from './exclusion.js'
 import {waterFalls,fallKernels,strandTexture} from './falls.js'
 import {waterMist,mistKernels} from './mist.js'
 import {waterPlan} from './plan.js'
@@ -100,17 +101,25 @@ export const waterLevel=tier=>({compact:'low',unified:'medium'})[tier?.name]??'h
 // skyline {heights, nx, nz, cell, origin [x, z], beyond}: how high the land around
 // is, for a world with mountains; what the water mirrors of them beside the picture
 // then stands where they stand (skyline.js). The rest reaches single parts.
-export async function createWater({renderer,scene,camera,sun=null,quality='high',look=null,ground=null,solids=[],bodies:waters=[],within=null,detail=.25,settle={},wind=null,fetch=null,flow={},ripples:rippleOptions={},sleep=true,surface:surfaceOptions={},mist:mistOptions={},spray:sprayOptions={},seed=1,ahead=8,wetEdges=true,clock=null,windShare=1,far:reach=FAR,floods={},breaks={},skyline=null}){
+// onProgress({source:'water',stage,completed,total}) counts milestones through
+// the first settled() call. Some finish in parallel. This is not elapsed time.
+export async function createWater({renderer,scene,camera,sun=null,quality='high',look=null,ground=null,solids=[],bodies:waters=[],within=null,detail=.25,settle={},wind=null,fetch=null,flow={},ripples:rippleOptions={},sleep=true,surface:surfaceOptions={},mist:mistOptions={},spray:sprayOptions={},seed=1,ahead=8,wetEdges=true,clock=null,windShare=1,far:reach=FAR,floods={},breaks={},skyline=null,onProgress}){
   // What loading waits for, by name in the browser's own timeline.
-  let stage=performance.now()
-  const passed=name=>{performance.measure('water: '+name,{start:stage});stage=performance.now()}
+  const ocean=waters.find(b=>b.type==='sea'),wavesAsked=!!(ocean?.wind||ocean?.swell)
+  // Plan, four setup stages, the picture, the tiles, sea waves (if any), ready.
+  const total=wavesAsked?9:8
+  let stage=performance.now(),completed=0
+  const report=(stage,hear=onProgress)=>hear?.({source:'water',stage,completed:completed++,total})
+  const passed=name=>{performance.measure('water: '+name,{start:stage});stage=performance.now();report(name)}
+  report('starting')
   const given=typeof quality==='string'?WATER_QUALITY[quality]:{...WATER_QUALITY.high,...quality}
   if(!given)throw RangeError('No water quality called '+quality)
   const q=farther(given,reach)
-  askForAll(renderer,q,waters.some(b=>b.type==='sea'&&(b.wind||b.swell)),new Set(waters.map(b=>JSON.stringify(b.look??look??b.type))).size>1)
+  askForAll(renderer,q,wavesAsked,new Set(waters.map(b=>JSON.stringify(b.look??look??b.type))).size>1)
   const foam=foamTextures(renderer,{size:q.foam})
   foam.ready.catch(()=>{})
   const plan=waters.length||ground?await waterPlan({ground,solids,bodies:waters,within,look,detail}):null
+  report('plan')
   // What all players share of it, and how that stands now for the shaders.
   // (On a page the ground under a flood is read a little with every frame, and
   // an event that comes late is worked in over the next ones.)
@@ -205,6 +214,7 @@ export async function createWater({renderer,scene,camera,sun=null,quality='high'
   if(spray)scene.add(spray.mesh)
   const clumps=waterClumps({picture,mist,uniforms:surface.uniforms,dry:below.dry()})
   scene.add(clumps.mesh)
+  let exclusions
   scene.add(crowns.mesh)
   if(wet)scene.add(wet.mesh)
   scene.add(...below.meshes)
@@ -261,7 +271,7 @@ export async function createWater({renderer,scene,camera,sun=null,quality='high'
     }
     return all
   }
-  const movers=waterMovers({at:(x,z,time)=>water.at(x,z,time),push:p=>impulses.push(p),toss:p=>spray?.throw(p),sheet:p=>crowns.throw(p)})
+  const movers=waterMovers({now:()=>clock?.()??time_,at:(x,z,time)=>water.at(x,z,time),push:p=>impulses.push(p),toss:p=>spray?.throw(p),sheet:p=>crowns.throw(p)})
   const floats=waterFloats({water:{at:(x,z,time)=>water.at(x,z,time),bed:(x,z)=>water.bed(x,z),breaking:(x,z,time)=>water.breaking(x,z,time)},box:boxOf,follow:movers.follow,unfollow:movers.unfollow})
   const eyeNow=()=>{camera.updateMatrixWorld();from.setFromMatrixPosition(camera.matrixWorld);return [from.x,from.z]}
   const pager=plan?waterPager({plan,renderer,settle,turns,tiles:tilesTo(reach),floods:flood,add:b=>water.add(b),remove:b=>water.remove(b),changed:b=>{for(const s of windows)s.changed(b)},
@@ -444,6 +454,9 @@ export async function createWater({renderer,scene,camera,sun=null,quality='high'
     caught:time=>(!flood?.any||flood.caught(time))&&(!swell||foresee(eyeNow(),time,40)),
     async settled(){
       begun=true
+      // Later calls can overlap this one or follow a jump in play.
+      const hear=onProgress
+      onProgress=null
       const began=performance.now(),time=clock?.()??time_
       await Promise.resolve()
       if(flood?.any){
@@ -454,17 +467,31 @@ export async function createWater({renderer,scene,camera,sun=null,quality='high'
       }
       // (Later the frames do that: they tell the windows what moved.)
       if(shared&&!frames)turns.set(shared.turns(time),time)
-      const done=name=>()=>{performance.measure('water: '+name,{start:began})}
-      await Promise.all([Promise.all([foam.ready,below.ready,pager?.settled(eyeNow())]).then(done('tiles and running to rest')),(async()=>{
+      const done=name=>()=>{
+        performance.measure('water: '+name,{start:began})
+        report(name,hear)
+      }
+      async function knowWaves(){
         if(!swell)return
         // (What was on its way may be for the place the eye came from.)
         await coming;await bendWaves(eyeNow())
         // (By the clock as it is by then: frames go on meanwhile.)
         while(!foresee(eyeNow(),clock?.()??time_,frames?6:40))await new Promise(go=>setTimeout(go))
         done('the waves of the sea')()
-      })()])
+      }
+      // If a shader fails, finish the work that still uses this water before
+      // the world releases it. No progress callbacks after a failed startup.
+      async function together(tasks){
+        for(const r of await Promise.allSettled(tasks))if(r.status==='rejected')throw r.reason
+      }
+      await together([
+        picture.ready.then(done('picture shaders')),
+        together([foam.ready,below.ready,pager?.settled(eyeNow())]).then(done('tiles and running to rest')),
+        knowWaves()
+      ])
       // (Water that stood there without its waves starts anew with them.)
       if(swell?.settle()&&frames)anew=true
+      report('ready',hear)
     },
     // The water at a place, or null: {level, depth, flow: [x, z]}, metres and
     // metres a second, both with the long waves of the sea: its water goes forwards on a
@@ -494,6 +521,12 @@ export async function createWater({renderer,scene,camera,sun=null,quality='high'
     // What the game moves through the water (movers.js): wakes, splashes,
     // steps, drips. follow(object, {size, solid, foam, feet}).
     follow:movers.follow,unfollow:movers.unfollow,
+    // Render a dry hull interior (exclusion.js). Independent of follow.
+    // Call the returned function to remove this exclusion.
+    exclude(object,options){
+      exclusions??=waterExclusions({surface,wet,clumps,spray,crowns,underside:below.underside})
+      return exclusions.exclude(object,options)
+    },
     // For things without physics of their own (floating.js): the water bears
     // them up and carries them along. float(object, {density, mass, keel}).
     float:floats.float,sink:floats.sink,
@@ -658,6 +691,7 @@ export async function createWater({renderer,scene,camera,sun=null,quality='high'
     stats:()=>({...(pager?{pager:pager.stats()}:{}),...(flood?.any?{flood:{...flood.stats(),drawn:loose?.drawn??0,pageMs:+(floodMs/Math.max(floodFrames,1)).toFixed(3)}}:{}),awake,ran:{...ran},loadMs:Math.round(water.loadMs),datum,steps:live.steps,squares:[...fields.grids.value.elements],pageMs:+(frames?cpuMs/frames:0).toFixed(3),
       mebibytes:+((fields.bytes+picture.bytes+lit.bytes+live.bytes+foam.bytes+falls.bytes+mist.bytes+(spray?.bytes??0)+memory.bytes+waves.bytes+(ripples?.bytes??0)+(caustics?.bytes??0)+below.bytes+(loose?.bytes??0)+(wide?.bytes??0)+(swell?.bytes??0)+(barrels?.bytes??0)+(breakers?.bytes??0)+(looks?.bytes??0)+stills.reduce((a,s)=>a+s.bytes,0)+(lips?.bytes??0))/2**20).toFixed(1)}),
     dispose(){
+      exclusions?.dispose()
       scene.remove(surface.mesh,falls.mesh,...below.meshes);below.dispose();falls.dispose();mist.dispose();memory.dispose();lit.dispose()
       if(spray){scene.remove(spray.mesh);spray.dispose()}
       scene.remove(clumps.mesh);clumps.dispose()

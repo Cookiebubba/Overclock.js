@@ -114,8 +114,14 @@ const TEXTURES={
 // (barrels.js), and have to be there before the first picture. crowd: how many clumps
 // of white water there may be in one. skyline: the heights of the land around, for
 // what the water mirrors of it beside the picture (skyline.js), or null.
+// Only run() needs the picture pipelines. Leave them compiling while the
+// scene is built. Water waits for ready before the first draw.
 export async function waterPicture(renderer,{fields,tiles,waves,ripples=null,foam,looks=null,sea=false,crowd:most=CLUMP_BUDGET,skyline=null}){
-  const backend=renderer.backend,{device}=backend,[K,clumped,strewn,web]=await Promise.all([pictureKernels(device,sea),clumpPictures(device),strewnPicture(device),sea?foamWeb(device):null]),X=GPUTextureUsage,B=GPUBufferUsage,kept=new Map(),crowd=clumpLists(renderer,sea)
+  const backend=renderer.backend,{device}=backend
+  let K
+  const ready=pictureKernels(device,sea).then(k=>{K=k})
+  ready.catch(()=>{})
+  const [clumped,strewn,web]=await Promise.all([clumpPictures(device),strewnPicture(device),sea?foamWeb(device):null]),X=GPUTextureUsage,B=GPUBufferUsage,kept=new Map(),crowd=clumpLists(renderer,sea)
   const NAMES=Object.keys(TEXTURES),SHOWN=NAMES.filter(k=>!TEXTURES[k].inner)
   const index=device.createBuffer({label:'water corners',size:tiles.corners.length*2,usage:B.INDEX|B.COPY_DST})
   device.queue.writeBuffer(index,0,new Uint16Array(tiles.corners))
@@ -177,7 +183,7 @@ export async function waterPicture(renderer,{fields,tiles,waves,ripples=null,foa
   let told=false,crowding=false
 
   // (kept, crowd: for tools that time or read the passes by themselves.)
-  const api={nodes,get bytes(){return bytes},kept,crowd,
+  const api={ready,nodes,get bytes(){return bytes},kept,crowd,
     // What of the land around stands in clouds (skyline.js), where its heights are known.
     ceiling,
     // Whether they ran in this frame (water.js says when one begins).

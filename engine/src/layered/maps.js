@@ -137,7 +137,7 @@ export function mapsOfMaterial(m){
   if(m.anisotropy)out.brushed=m.anisotropyMap?{file:m.anisotropyMap,from:'rgb',scale:[1,1,m.anisotropy],turn:m.anisotropyRotation}:[Math.cos(m.anisotropyRotation??0),Math.sin(m.anisotropyRotation??0),m.anisotropy]
   if(m.iridescence){
     if(m.iridescenceMap)of('film',m.iridescenceMap,'r',{scale:m.iridescence});else out.film=m.iridescence
-    const [thin,thick]=(m.iridescenceThicknessRange??[100,400]).map(v=>v/1000)
+    const thin=(m.iridescenceThicknessMinimum??m.iridescenceThicknessRange?.[0]??100)/1000,thick=(m.iridescenceThicknessMaximum??m.iridescenceThicknessRange?.[1]??400)/1000
     if(m.iridescenceThicknessMap)of('filmThickness',m.iridescenceThicknessMap,'g',{scale:thick-thin,bias:thin});else out.filmThickness=thick
   }
   // How much it mirrors when looked at straight, beside the usual .04.

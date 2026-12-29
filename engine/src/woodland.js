@@ -114,7 +114,9 @@ export function treeMaterial(lod,out,clock,eye,bark,spray,shelter,cardLight=unif
   m.colorNode=mix(wood,tint,needle)
   m.normalNode=transformNormalToView(varying(rotate(shape)).normalize())
   m.opacityNode=mix(1,crown.a,needle)
-  m.castShadowNode=vec4(0,0,0,m.opacityNode)
+  // Opaque needles cut holes in the depth map. A coloured shadow output
+  // would require transmission and a second attachment on every light.
+  m.maskShadowNode=m.opacityNode.greaterThan(m.alphaTest)
   return m
 }
 

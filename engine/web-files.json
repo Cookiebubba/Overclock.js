@@ -828,6 +828,7 @@
   "engine/src/water/course.js",
   "engine/src/water/crowns.js",
   "engine/src/water/drops.js",
+  "engine/src/water/exclusion.js",
   "engine/src/water/falls-wgsl.js",
   "engine/src/water/falls.js",
   "engine/src/water/far-sea-wgsl.js",

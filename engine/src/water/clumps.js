@@ -51,7 +51,8 @@ export function waterClumps({picture,mist,uniforms,dry=float(1)}){
     const on=screenCoordinate.xy.div(screenSize).sub(.5).mul(vec2(2,-2)).div(vec2(P.element(0).x,P.element(1).y))
     return cameraPosition.add(cameraWorldMatrix.mul(vec4(on,-1,0)).xyz.mul(away.lessThanEqual(0).select(20,away)))
   })
-  const light=mist.sunlit(place()).mul(k.x).mul(1.05/Math.PI).add(sky.mul(k.y.pow(.8)).mul(1.2*CLUMP_SKY)).mul(far).mul(.93).mul(muddied(float(1),mud,k.z))
+  const at=place()
+  const light=mist.sunlit(at).mul(k.x).mul(1.05/Math.PI).add(sky.mul(k.y.pow(.8)).mul(1.2*CLUMP_SKY)).mul(far).mul(.93).mul(muddied(float(1),mud,k.z))
   const material=new T.MeshBasicNodeMaterial({transparent:true,depthWrite:false,depthTest:false,fog:false})
   material.name='water clumps'
   material.vertexNode=vec4(positionGeometry.xy,0,1)
@@ -72,5 +73,5 @@ export function waterClumps({picture,mist,uniforms,dry=float(1)}){
   mesh.name='water clumps';mesh.frustumCulled=false;mesh.castShadow=mesh.receiveShadow=false;mesh.renderOrder=-98.2
   mesh.userData={noBounds:true,noDag:true,noField:true,noMerge:true};mesh.raycast=()=>{}
   mesh.onBeforeRender=r=>{material.mrtNode=r.getMRT()?moves:null}
-  return {mesh,material,dispose(){geometry.dispose();material.dispose()}}
+  return {mesh,material,at,dispose(){geometry.dispose();material.dispose()}}
 }

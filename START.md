@@ -18,4 +18,4 @@ Run `node start.js` from this folder with Node.js 22. Open [the local game](http
 2. Open the relevant implementation and a caller if present. Follow imports to check required data, settings, device limits, fallback behavior, frame timing and cleanup. Check who supplies any models, textures and game rules.
 3. Give the creator a short assessment for their game. Separate what the code supports, what looks rough or needs a trial, and what is missing or needs game code. Cite file paths and line numbers. Say what you ran and what you inferred. A missing search hit alone cannot establish a gap.
 
-These indexes describe the delivered source at `ba6921a16b63d409f42b4bd6671618f65db4ee0d`. After edits, check the source again. [Third-party notices](THIRD_PARTY.md)
+These indexes describe the delivered source at `004354c3c9cd1c44d2dd43d855ba98a97036a996`. After edits, check the source again. [Third-party notices](THIRD_PARTY.md)

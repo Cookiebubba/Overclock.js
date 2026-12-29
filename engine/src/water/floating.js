@@ -253,8 +253,8 @@ export function waterFloats({water,box,follow,unfollow}){
       const scale=[0,4,8].map(k=>Math.sqrt(e[k]*e[k]+e[k+1]*e[k+1]+e[k+2]*e[k+2])),q=object.quaternion
       const real=own.size.map((s,k)=>Math.max(s*scale[k],.02)),centre=own.centre.map((c,k)=>c*scale[k]),turn=[q.x,q.y,q.z,q.w],off=turned(turn,centre)
       const body={position:[e[12]+off[0],e[13]+off[1],e[14]+off[2]],turn,velocity:[0,0,0],spin:[0,0,0],size:real,mass:mass??density*RHO*real[0]*real[1]*real[2],keel,...(drag?{drag}:{})}
+      follow?.(object,{...rest,size})
       list.set(object,{object,body,centre,last:null,before:null})
-      follow?.(object,rest)
       return body
     },
     // Put down, taken away, or given to something else.

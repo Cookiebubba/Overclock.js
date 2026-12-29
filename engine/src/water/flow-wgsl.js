@@ -321,7 +321,16 @@ const FLOW_COURANT_THIN = 0.45;
 const FLOW_COURANT_DEEP = 0.3;
 // The front of a wave that does not break: its length for the water's depth, squared.
 const FRONTS = 0.25;
-fn deep_share(h: f32) -> f32 { return smoothstep(0.6, 1.5, h); }
+const DEEP_FLOW = 1.5;
+fn deep_share(h: f32) -> f32 { return smoothstep(0.6, DEEP_FLOW, h); }
+
+// The faces carry depth times velocity. A boat or splash only sets the top
+// layer in motion. Average that momentum over the column, or the same boat
+// raises a taller wall the deeper the sea. Keep full coupling in the shallows,
+// extending the layer for a deep hull or a broad impact.
+fn surface_share(depth: f32, reach: f32) -> f32 {
+  return min(1.0, max(DEEP_FLOW, reach) / depth);
+}
 
 // Gravity on a face: less than the true one only where the water is so deep
 // that its waves would cross too much of a cell in a step, or run faster
@@ -570,6 +579,7 @@ fn prepare(@builtin(global_invocation_id) gid: vec3u) {
     // (Legs that run step over the water more than they take it along.)
     if (under > 0.0) { drag += vec3f(b.xy, 1.0) * w * smoothstep(0.0, 0.12, under) * min(2.0 * c.z, 1.0); }
   }
+  let draft = want;
   // Where water falls in, the pool heaves: lumps an arm across that come and
   // go several times a second and send waves out over it.
   let power = textureLoad(raftIn, t / 4, 0).w;
@@ -582,7 +592,7 @@ fn prepare(@builtin(global_invocation_id) gid: vec3u) {
   press = max(press + clamp(follow * (want - press), -limit, limit), 0.0);
   if (press < 0.0005 && want == 0.0) { press = 0.0; }
   if (drag.z > 0.0 && s.x > 0.002) {
-    let pull = 1.0 - exp(-P.frameDt * 5.0 * min(drag.z, 1.0));
+    let pull = 1.0 - exp(-P.frameDt * 5.0 * min(drag.z, 1.0) * surface_share(s.x, draft));
     s.y = mix(s.y, drag.x / drag.z, pull);
     s.z = mix(s.z, drag.y / drag.z, pull);
   }
@@ -598,7 +608,7 @@ fn prepare(@builtin(global_invocation_id) gid: vec3u) {
     // and what is dug out stands around it as a rim.
     s.x = max(s.x + a.w * w * select((1.0 - r2) * min(1.0, s.x / 0.05), 1.0, a.w > 0.0), 0.0);
     if (s.x > 0.002) {
-      let push = (b.xy + normalize(d + 1e-5) * b.z * sqrt(r2)) * w;
+      let push = (b.xy + normalize(d + 1e-5) * b.z * sqrt(r2)) * w * surface_share(s.x, a.z);
       s.y += push.x;
       s.z += push.y;
     }

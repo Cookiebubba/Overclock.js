@@ -91,7 +91,8 @@ fn train(@builtin(global_invocation_id) gid: vec3u) {
                        + textureSampleLevel(rise0, smp, back + vec2f(0.0, d.y), 0.0) + textureSampleLevel(rise0, smp, back - vec2f(0.0, d.y), 0.0));
     let corner = dot(mine, textureSampleLevel(rise0, smp, back + d, 0.0) + textureSampleLevel(rise0, smp, back + vec2f(-d.x, d.y), 0.0)
                          + textureSampleLevel(rise0, smp, back + vec2f(d.x, -d.y), 0.0) + textureSampleLevel(rise0, smp, back - d, 0.0));
-    let deep = tanh(k * h);
+    // Keep tanh in the same safe range as cosh, as in ripple-wgsl.js.
+    let deep = tanh(min(k * h, 20.0));
     let stands = dot(mine, e);
     var push = ((4.0 * side + corner - 20.0 * stands) * R.bands[b].y + (dot(mine, beside) - 4.0 * stands) * dot(mine, R.close)) * deep;
     // (This mean is nought for waves of the band's own length and the whole

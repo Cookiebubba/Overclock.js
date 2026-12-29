@@ -152,7 +152,8 @@ fn step(@builtin(global_invocation_id) gid: vec3u) {
                       + textureSampleLevel(rise0, smp, uv + vec2f(0.0, d), 0.0) + textureSampleLevel(rise0, smp, uv - vec2f(0.0, d), 0.0));
     let corner = dot(own, textureSampleLevel(rise0, smp, uv + vec2f(d, d), 0.0) + textureSampleLevel(rise0, smp, uv + vec2f(-d, d), 0.0)
                         + textureSampleLevel(rise0, smp, uv + vec2f(d, -d), 0.0) + textureSampleLevel(rise0, smp, uv - vec2f(d, d), 0.0));
-    let deep = tanh(k * h);
+    // tanh is already 1 at 20 in f32. Large arguments can give NaN on Apple GPUs.
+    let deep = tanh(min(k * h, 20.0));
     let stands = dot(own, e);
     var push = ((4.0 * side + corner - 20.0 * stands) * R.bands[b].y + (dot(own, beside) - 4.0 * stands) * dot(own, R.close)) * deep;
     // The bed, as far as the grid knows it (a stone that breaks the surface

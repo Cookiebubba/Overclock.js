@@ -18,6 +18,8 @@ node start.js
 
 Chrome opens the world. If it stays closed, open [127.0.0.1:6021](http://127.0.0.1:6021/). **Drag** to look, **WASD** to move, **Q / E** to descend or climb.
 
+On a shared machine set the `PORT` environment variable to a free port. Use `node start.js --no-open` to print the address without opening Chrome.
+
 Everything you need to run offline is included. Keep both `node_modules` folders and skip `npm install` so the bundled libraries stay intact.
 
 ## Put the sun on the horizon
@@ -36,6 +38,8 @@ Look straight ahead for the low sun and gold-edged clouds. Change `'fair'` to `'
 *Storm at sunset in a mountain scene. The two-line edit changes the starter sky. The terrain is a separate layer.*
 
 ## Build a world
+
+Try a [working example](EXAMPLES.md). Sail a skiff, break a wall, dig in snow or share a lamp with a second player. The [settings table](EXAMPLES.md#choose-settings) lists which features work together.
 
 ![Sunlight falls across a meadow seen through the needles of a spruce](preview/meadow.jpg)
 
