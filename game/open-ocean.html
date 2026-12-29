@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Open Ocean · Overclock.js</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23112a3e' rx='8'/%3E%3Ccircle cx='16' cy='13' r='7' fill='%23ffb987'/%3E%3Cpath d='M2 18q7-4 14 0t14 0M2 23q7-4 14 0t14 0' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./open-ocean/ocean.css">
+</head>
+<body>
+  <canvas aria-label="Open ocean. Drag to look around. Fly with WASD, descend with Q and climb with E."></canvas>
+  <div id="hud">
+    <header>
+      <h1>
+        <svg viewBox="0 0 40 34" aria-hidden="true" class="logo">
+          <path d="M9 17a11 11 0 0 1 22 0M2 19q4.5-3.2 9 0t9 0 9 0 9 0M2 25q4.5-3.2 9 0t9 0 9 0 9 0M11 31q4.5 3.2 9 0t9 0"/>
+        </svg>
+        Open Ocean
+      </h1>
+      <div id="compass" aria-hidden="true"><div id="scale"></div></div>
+      <nav aria-label="View">
+        <button id="reset" aria-label="Reset scene" title="Reset scene (R)">
+          <svg viewBox="0 0 24 24"><path d="M3.5 11a8.5 8.5 0 1 1 2.6 7.2M3.5 5.5V11H9"/></svg>
+        </button>
+        <button id="hide" aria-label="Hide controls" title="Hide controls (H)">
+          <svg viewBox="0 0 24 24"><path d="M2 12c2.8-5 6.2-7 10-7s7.2 2 10 7c-2.8 5-6.2 7-10 7S4.8 17 2 12Z"/><circle cx="12" cy="12" r="3.1"/></svg>
+        </button>
+        <button id="fullscreen" aria-label="Enter fullscreen" title="Enter fullscreen (F)">
+          <svg viewBox="0 0 24 24">
+            <path class="expand" d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>
+            <path class="shrink" d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/>
+          </svg>
+        </button>
+      </nav>
+    </header>
+    <footer>
+      <section class="panel" aria-label="Environment">
+        <div class="control">
+          <label for="swell">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6.5q2.5-2.6 5 0t5 0 5 0 5 0M2 12q2.5-2.6 5 0t5 0 5 0 5 0M2 17.5q2.5-2.6 5 0t5 0 5 0 5 0"/></svg>
+            Swell size
+            <output for="swell" id="height"></output>
+          </label>
+          <input type="range" id="swell" min="0" step="0.1">
+        </div>
+        <div class="control">
+          <label for="time">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15a6 6 0 0 1 12 0M2 15h20M5 19h14M12 3v2M3.5 6.5 5 8m15.5-1.5L19 8M1.5 11H3m18 0h1.5"/></svg>
+            Time of day
+            <output for="time" id="hour"></output>
+          </label>
+          <input type="range" id="time" min="0" max="1439" step="1">
+        </div>
+        <div class="control">
+          <label for="cloud">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19a4.4 4.4 0 1 1 .2-8.8 6.1 6.1 0 0 1 11.9-.6A4.7 4.7 0 0 1 18 19Z"/></svg>
+            Cloud type
+          </label>
+          <div class="select">
+            <select id="cloud">
+              <option value="clear">Clear sky</option>
+              <option value="feathers">Cirrus</option>
+              <option value="fair">Cumulus</option>
+              <option value="towering">Towering cumulus</option>
+              <option value="broken">Stratocumulus</option>
+              <option value="overcast">Overcast</option>
+            </select>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+        </div>
+      </section>
+      <div class="help" aria-label="Flight controls">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Fly</span>
+        <span><kbd>Q</kbd><kbd>E</kbd> Down / Up</span>
+        <span><kbd>Shift</kbd> Boost</span>
+        <span><svg viewBox="0 0 20 24" aria-hidden="true"><rect x="3" y="2" width="14" height="20" rx="7"/><path d="M10 6v4"/></svg> Drag to look</span>
+      </div>
+      <div class="touch-help">Drag to look · Two fingers to fly · Pinch for height</div>
+    </footer>
+  </div>
+  <button id="show" aria-label="Show controls" title="Show controls (H)" hidden>
+    <svg viewBox="0 0 24 24"><path d="m3 3 18 18M9.6 5.3A10 10 0 0 1 12 5c3.8 0 7.2 2 10 7a18 18 0 0 1-2.7 3.7M6 7C4.5 8.2 3.2 9.8 2 12c2.8 5 6.2 7 10 7 2.1 0 3.9-.6 5.5-1.6M9.8 9.8A3.1 3.1 0 0 0 14.2 14.2"/></svg>
+  </button>
+  <div id="loading" role="status"><span>Preparing the ocean…</span></div>
+  <script type="module" src="./open-ocean/main.js"></script>
+</body>
+</html>
